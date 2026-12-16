@@ -7,8 +7,11 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.parse import urlsplit
 
-from .checks import Finding, inspect_redirect, inspect_response
+from .checks import Finding, inspect_options, inspect_redirect, inspect_response
 from .tls import inspect_tls
+
+
+_CORS_PROBE_ORIGIN = "https://l7check.invalid"
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -59,6 +62,35 @@ def _render(findings: list[Finding], status: int | None, url: str, as_json: bool
         print(f"  Recommendation: {finding.recommendation}")
 
 
+def _probe_options(opener, url: str, timeout: float) -> list[Finding]:
+    """Send one safe preflight request and return its header findings."""
+    request = Request(
+        url,
+        headers={
+            "User-Agent": "l7check/0.1 (authorized configuration audit)",
+            "Origin": _CORS_PROBE_ORIGIN,
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "x-l7check-probe",
+        },
+        method="OPTIONS",
+    )
+    try:
+        # The custom probe header forces a preflight; no GET or other application request is sent.
+        with opener.open(request, timeout=timeout) as response:
+            return inspect_options(response, response.status, _CORS_PROBE_ORIGIN)
+    except HTTPError as response:
+        # HTTP 4xx responses can still contain useful Allow and CORS headers.
+        findings = inspect_options(response, response.code, _CORS_PROBE_ORIGIN)
+        response.close()
+        return findings
+    except (URLError, TimeoutError, OSError) as exc:
+        # Keep an unavailable optional OPTIONS probe from hiding the main GET findings.
+        return [Finding(
+            "options_request_failed", "info", "OPTIONS probe could not be completed",
+            f"Error: {exc}", "Check server support for OPTIONS if cross-origin access or method inventory matters.",
+        )]
+
+
 def main() -> int:
     """Fetch one response with bounded settings and report passive checks."""
     args = _parse_args()
@@ -89,6 +121,8 @@ def main() -> int:
         print(f"Request failed: {exc}", file=sys.stderr)
         return 2
 
+    # A separate, non-mutating OPTIONS probe checks method and CORS policy headers.
+    findings.extend(_probe_options(opener, args.url, args.timeout))
     _render(findings, status, args.url, args.json)
     return 0
 

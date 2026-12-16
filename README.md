@@ -14,6 +14,7 @@ Checks planned for the first release:
 - X-Content-Type-Options, clickjacking protection through CSP `frame-ancestors` or X-Frame-Options, Referrer-Policy, and Permissions-Policy.
 - Cookie attributes: Secure, HttpOnly, and SameSite.
 - Broad CORS exposure, especially wildcard origins combined with credentials.
+- CORS preflight origin handling, `Vary: Origin`, and HTTP methods advertised in response headers.
 - Server and X-Powered-By banners that disclose implementation details.
 - Known PHP branches past their security-support end date, based on the reported X-Powered-By header.
 - Plain HTTP response detection and redirect destination origin checks for HTTPS upgrades/downgrades and unexpected host changes, without following the redirect.
@@ -40,4 +41,4 @@ l7check https://example.com --json
 ```
 
 The per-connection timeout defaults to 5 seconds and can be set up to 15 seconds with `--timeout`.
-For HTTPS, the tool makes one bounded TLS handshake and then sends a single `GET`; it does not read the response body or follow redirects.
+For HTTPS, the tool makes one bounded TLS handshake, then sends one `GET` and one bodyless `OPTIONS` preflight; it does not read response bodies or follow redirects. The preflight uses a reserved `.invalid` origin and declares a harmless test header to trigger browser-style CORS handling; it does not execute any advertised method.

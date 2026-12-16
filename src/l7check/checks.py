@@ -107,6 +107,68 @@ def inspect_redirect(source_url: str, status: int, location: str | None) -> list
     return findings
 
 
+def inspect_options(response: HTTPResponse, status: int, probe_origin: str) -> list[Finding]:
+    """Inspect method and CORS headers from a harmless OPTIONS preflight response."""
+    findings: list[Finding] = []
+    allow = response.headers.get("Allow", "")
+    cors_methods = response.headers.get("Access-Control-Allow-Methods", "")
+    advertised_methods = {
+        method.strip().upper()
+        for value in (allow, cors_methods)
+        for method in value.split(",")
+        if method.strip()
+    }
+
+    # Advertised methods are inventory signals; OPTIONS does not prove that a method is usable.
+    if advertised_methods:
+        findings.append(Finding(
+            "http_methods", "info", "Server advertises HTTP methods",
+            f"Allow: {allow or 'absent'}; Access-Control-Allow-Methods: {cors_methods or 'absent'}",
+            "Confirm each advertised method is needed and protected by the application's authorization checks.",
+        ))
+
+    # A reserved test origin reveals whether the server reflects arbitrary origins in its CORS policy.
+    allowed_origin = response.headers.get("Access-Control-Allow-Origin", "").strip()
+    credentials = response.headers.get("Access-Control-Allow-Credentials", "").strip().lower()
+    if allowed_origin == "*":
+        findings.append(Finding(
+            "cors_preflight_wildcard", "low", "OPTIONS response allows every CORS origin",
+            "Access-Control-Allow-Origin: *",
+            "Confirm wildcard access is intended for this resource; public APIs may require it.",
+        ))
+    elif allowed_origin == probe_origin:
+        severity = "medium" if credentials == "true" else "low"
+        findings.append(Finding(
+            "cors_origin_reflection", severity, "OPTIONS response reflects the test origin",
+            f"Access-Control-Allow-Origin: {allowed_origin}; "
+            f"Access-Control-Allow-Credentials: {credentials or 'absent'}",
+            "Verify the origin is checked against an explicit trusted-origin allowlist.",
+        ))
+
+        # Dynamic origin responses should vary by Origin so shared caches do not reuse them incorrectly.
+        vary_values = {
+            value.strip().lower()
+            for value in response.headers.get("Vary", "").split(",")
+            if value.strip()
+        }
+        if "origin" not in vary_values and "*" not in vary_values:
+            findings.append(Finding(
+                "cors_vary_missing", "low", "Reflected CORS response does not vary by Origin",
+                f"Vary: {response.headers.get('Vary', 'absent')}",
+                "Add Vary: Origin when the allowed-origin response header depends on the request origin.",
+            ))
+
+    # A rejected OPTIONS method is informational; servers can implement CORS by other means.
+    if status >= 400 and not allowed_origin:
+        findings.append(Finding(
+            "options_not_supported", "info", "OPTIONS preflight was not accepted",
+            f"HTTP status: {status}",
+            "Review CORS behavior in the application or gateway if cross-origin browser access is required.",
+        ))
+
+    return findings
+
+
 def inspect_response(response: HTTPResponse, is_https: bool) -> list[Finding]:
     """Return low-impact findings based only on response headers."""
     findings: list[Finding] = []
