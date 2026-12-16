@@ -7,7 +7,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from urllib.parse import urlsplit
 
-from .checks import Finding, inspect_response
+from .checks import Finding, inspect_redirect, inspect_response
 
 
 class _NoRedirect(HTTPRedirectHandler):
@@ -61,10 +61,12 @@ def main() -> int:
         with opener.open(request, timeout=args.timeout) as response:
             status = response.status
             findings = inspect_response(response, parts.scheme == "https")
+            findings.extend(inspect_redirect(args.url, status, response.headers.get("Location")))
     except HTTPError as response:
-        # HTTP errors such as 404 still carry useful security headers and redirect evidence.
+        # HTTP errors and redirects still carry useful response headers for passive checks.
         status = response.code
         findings = inspect_response(response, parts.scheme == "https")
+        findings.extend(inspect_redirect(args.url, status, response.headers.get("Location")))
         response.close()
     except (URLError, TimeoutError, OSError) as exc:
         print(f"Request failed: {exc}", file=sys.stderr)

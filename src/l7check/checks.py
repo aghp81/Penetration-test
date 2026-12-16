@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date
 from http.client import HTTPResponse
 import re
+from urllib.parse import urljoin, urlsplit
 
 
 # PHP end-of-security-support dates from the official PHP lifecycle page.
@@ -42,6 +43,54 @@ class Finding:
 def _header(response: HTTPResponse, name: str) -> str | None:
     """Read a response header without depending on header-name casing."""
     return response.headers.get(name)
+
+
+def inspect_redirect(source_url: str, status: int, location: str | None) -> list[Finding]:
+    """Inspect a redirect destination without making a request to it."""
+    if status not in {301, 302, 303, 307, 308}:
+        return []
+    if not location:
+        return [Finding(
+            "redirect_location_missing", "info", "Redirect response has no Location header",
+            f"HTTP status: {status}; Location: absent",
+            "Check the redirect response configuration.",
+        )]
+
+    # Resolve relative Location values against the original URL, but only report its origin.
+    destination = urlsplit(urljoin(source_url, location))
+    source = urlsplit(source_url)
+    if destination.scheme not in {"http", "https"} or not destination.hostname:
+        return []
+    try:
+        destination_port = destination.port
+    except ValueError:
+        return []
+
+    destination_host = destination.hostname.rstrip(".").lower()
+    source_host = (source.hostname or "").rstrip(".").lower()
+    display_host = f"[{destination_host}]" if ":" in destination_host else destination_host
+    default_port = 443 if destination.scheme == "https" else 80
+    destination_origin = f"{destination.scheme}://{display_host}"
+    if destination_port and destination_port != default_port:
+        destination_origin += f":{destination_port}"
+    evidence = f"HTTP status: {status}; destination origin: {destination_origin}"
+    findings: list[Finding] = []
+
+    # HTTPS-to-HTTP redirects can expose the next request to network observation or tampering.
+    if source.scheme == "https" and destination.scheme == "http":
+        findings.append(Finding(
+            "redirect_downgrade", "medium", "HTTPS redirect points to an HTTP destination", evidence,
+            "Keep the redirect destination on HTTPS and review the redirect configuration.",
+        ))
+
+    # A different host may be intentional, so surface it for scope and destination review.
+    if destination_host != source_host:
+        findings.append(Finding(
+            "redirect_cross_host", "info", "Redirect points to a different host", evidence,
+            "Confirm that the destination host is expected and within the approved assessment scope.",
+        ))
+
+    return findings
 
 
 def inspect_response(response: HTTPResponse, is_https: bool) -> list[Finding]:
