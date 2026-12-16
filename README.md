@@ -9,7 +9,7 @@ The first release makes one bounded HTTP request per run and reports observable 
 Checks planned for the first release:
 
 - HTTPS use and Strict-Transport-Security (HSTS), when the target uses HTTPS.
-- Content-Security-Policy (CSP) presence and a few obvious risky directives.
+- Content-Security-Policy (CSP) presence and an obvious wildcard source.
 - X-Content-Type-Options, clickjacking protection through CSP `frame-ancestors` or X-Frame-Options, Referrer-Policy, and Permissions-Policy.
 - Cookie attributes: Secure, HttpOnly, and SameSite.
 - Broad CORS exposure, especially wildcard origins combined with credentials.
@@ -28,4 +28,13 @@ These are configuration indicators, not proof that an application is secure or v
 
 ## Usage
 
-The command-line interface is being added in the initial implementation step.
+Install the local package, then inspect one URL you are authorized to test:
+
+```powershell
+python -m pip install -e .
+l7check https://example.com
+l7check https://example.com --json
+```
+
+The timeout defaults to 5 seconds and can be set up to 15 seconds with `--timeout`.
+The tool sends a single `GET`, does not read the response body, and does not follow redirects.
