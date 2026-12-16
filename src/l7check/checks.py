@@ -1,7 +1,31 @@
 """Passive checks over a single HTTP response."""
 
 from dataclasses import dataclass
+from datetime import date
 from http.client import HTTPResponse
+import re
+
+
+# PHP end-of-security-support dates from the official PHP lifecycle page.
+# Review this small table periodically; unknown branches are not classified.
+PHP_SECURITY_EOL = {
+    "8.6": "2030-12-31",
+    "8.5": "2029-12-31",
+    "8.4": "2028-12-31",
+    "8.3": "2027-12-31",
+    "8.2": "2026-12-31",
+    "8.1": "2025-12-31",
+    "8.0": "2023-11-26",
+    "7.4": "2022-11-28",
+    "7.3": "2021-12-06",
+    "7.2": "2020-11-30",
+    "7.1": "2019-12-01",
+    "7.0": "2019-01-10",
+    "5.6": "2018-12-31",
+    "5.5": "2016-07-21",
+    "5.4": "2015-09-03",
+    "5.3": "2014-08-14",
+}
 
 
 @dataclass
@@ -97,6 +121,20 @@ def inspect_response(response: HTTPResponse, is_https: bool) -> list[Finding]:
             findings.append(Finding(
                 "banner_disclosure", "info", f"{header_name} reveals implementation details",
                 f"{header_name}: {value}", "Consider removing or minimizing version and platform details.",
+            ))
+
+    # Treat a version banner as a lead to verify, since proxies can leave stale or spoofed values.
+    powered_by = _header(response, "X-Powered-By") or ""
+    version_match = re.fullmatch(r"\s*PHP\s*/?\s*(\d+)\.(\d+)(?:\.\d+)?\s*", powered_by, re.IGNORECASE)
+    if version_match:
+        branch = f"{version_match.group(1)}.{version_match.group(2)}"
+        eol_text = PHP_SECURITY_EOL.get(branch)
+        if eol_text and date.today() >= date.fromisoformat(eol_text):
+            findings.append(Finding(
+                "php_eol", "medium", f"X-Powered-By reports PHP {branch}, past security support",
+                f"X-Powered-By: {powered_by}; PHP security support ended {eol_text}",
+                "Verify the actual runtime version and plan migration to a currently supported PHP branch. "
+                "This response header may be stale or spoofed.",
             ))
 
     return findings

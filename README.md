@@ -14,9 +14,11 @@ Checks planned for the first release:
 - Cookie attributes: Secure, HttpOnly, and SameSite.
 - Broad CORS exposure, especially wildcard origins combined with credentials.
 - Server and X-Powered-By banners that disclose implementation details.
+- Known PHP branches past their security-support end date, based on the reported X-Powered-By header.
 - Redirect status visibility, without automatically following the redirect.
 
 These are configuration indicators, not proof that an application is secure or vulnerable. Findings will include severity, evidence, and a short remediation hint.
+Version lifecycle data is maintained locally from the [official PHP unsupported-branches page](https://www.php.net/eol.php); verify any reported version against the actual server because banners can be stale or spoofed.
 
 ## Design
 
