@@ -9,6 +9,7 @@ The first release makes one bounded HTTP request per run and reports observable 
 Checks planned for the first release:
 
 - HTTPS use and Strict-Transport-Security (HSTS), when the target uses HTTPS.
+- TLS certificate hostname/trust validation, expiry window, and negotiated TLS version (TLS 1.2 minimum).
 - Content-Security-Policy (CSP) presence and an obvious wildcard source.
 - X-Content-Type-Options, clickjacking protection through CSP `frame-ancestors` or X-Frame-Options, Referrer-Policy, and Permissions-Policy.
 - Cookie attributes: Secure, HttpOnly, and SameSite.
@@ -38,5 +39,5 @@ l7check https://example.com
 l7check https://example.com --json
 ```
 
-The timeout defaults to 5 seconds and can be set up to 15 seconds with `--timeout`.
-The tool sends a single `GET`, does not read the response body, and does not follow redirects.
+The per-connection timeout defaults to 5 seconds and can be set up to 15 seconds with `--timeout`.
+For HTTPS, the tool makes one bounded TLS handshake and then sends a single `GET`; it does not read the response body or follow redirects.
