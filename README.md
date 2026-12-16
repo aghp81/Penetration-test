@@ -10,7 +10,7 @@ Checks planned for the first release:
 
 - HTTPS use and Strict-Transport-Security (HSTS), when the target uses HTTPS.
 - TLS certificate hostname/trust validation, expiry window, and negotiated TLS version (TLS 1.2 minimum).
-- Content-Security-Policy (CSP) presence and an obvious wildcard source.
+- Content-Security-Policy (CSP) presence, wildcard sources, unsafe script directives, and missing fallback directives.
 - X-Content-Type-Options, clickjacking protection through CSP `frame-ancestors` or X-Frame-Options, Referrer-Policy, and Permissions-Policy.
 - Cookie attributes: Secure, HttpOnly, and SameSite.
 - Broad CORS exposure, especially wildcard origins combined with credentials.

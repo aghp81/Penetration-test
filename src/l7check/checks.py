@@ -45,6 +45,17 @@ def _header(response: HTTPResponse, name: str) -> str | None:
     return response.headers.get(name)
 
 
+def _parse_csp(policy: str) -> dict[str, list[str]]:
+    """Parse directive names and sources for simple CSP quality signals."""
+    directives: dict[str, list[str]] = {}
+    for raw_directive in policy.split(";"):
+        parts = raw_directive.strip().split()
+        if parts:
+            # Browsers ignore later duplicate directives, so keep the first one for review.
+            directives.setdefault(parts[0].lower(), parts[1:])
+    return directives
+
+
 def inspect_redirect(source_url: str, status: int, location: str | None) -> list[Finding]:
     """Inspect HTTP availability or a redirect destination without following it."""
     source = urlsplit(source_url)
@@ -196,6 +207,7 @@ def inspect_response(response: HTTPResponse, is_https: bool) -> list[Finding]:
 
     # Either CSP frame-ancestors or X-Frame-Options can provide clickjacking protection.
     csp = _header(response, "Content-Security-Policy") or ""
+    directives = _parse_csp(csp) if csp else {}
     x_frame = _header(response, "X-Frame-Options")
     if "frame-ancestors" not in csp.lower() and not x_frame:
         findings.append(Finding(
@@ -204,12 +216,47 @@ def inspect_response(response: HTTPResponse, is_https: bool) -> list[Finding]:
             "Set a suitable CSP frame-ancestors directive or X-Frame-Options policy.",
         ))
 
-    # A wildcard CSP source can weaken policy; this simple signal needs human review.
-    if csp and any(token == "*" for token in csp.split()):
+    # A wildcard CSP source can broaden policy; this simple signal needs human review.
+    if any(source == "*" for sources in directives.values() for source in sources):
         findings.append(Finding(
             "csp_wildcard", "low", "CSP contains a wildcard source", "Content-Security-Policy contains a '*' source",
             "Review wildcard sources and replace them with the smallest required source list.",
         ))
+
+    if csp:
+        # default-src is the fallback for object-src, but base-uri has no such fallback.
+        if "object-src" not in directives and "default-src" not in directives:
+            findings.append(Finding(
+                "csp_object_src_missing", "low", "CSP has no object-src or default-src directive",
+                "Content-Security-Policy: object-src and default-src absent",
+                "Set object-src 'none' unless the application needs embedded plugin content.",
+            ))
+        if "base-uri" not in directives:
+            findings.append(Finding(
+                "csp_base_uri_missing", "low", "CSP has no base-uri directive",
+                "Content-Security-Policy: base-uri absent",
+                "Set base-uri to 'self' or 'none' if compatible with the application.",
+            ))
+
+        # Use script-src or its default-src fallback when reviewing inline-script allowances.
+        script_sources = directives.get("script-src", directives.get("default-src", []))
+        normalized_sources = {source.lower() for source in script_sources}
+        has_nonce_or_hash = any(
+            source.strip("'").startswith(("nonce-", "sha256-", "sha384-", "sha512-"))
+            for source in normalized_sources
+        )
+        if "'unsafe-inline'" in normalized_sources and not has_nonce_or_hash:
+            findings.append(Finding(
+                "csp_unsafe_inline", "medium", "CSP permits inline scripts without a nonce or hash",
+                "script-src/default-src contains 'unsafe-inline' and no nonce/hash source",
+                "Prefer nonce- or hash-based script allowances over 'unsafe-inline'.",
+            ))
+        if "'unsafe-eval'" in normalized_sources:
+            findings.append(Finding(
+                "csp_unsafe_eval", "low", "CSP permits eval-like JavaScript execution",
+                "script-src/default-src contains 'unsafe-eval'",
+                "Remove 'unsafe-eval' if the application and its dependencies can run without it.",
+            ))
 
     # Flag broad cross-origin sharing, with a higher concern when credentials are also allowed.
     cors_origin = _header(response, "Access-Control-Allow-Origin")
