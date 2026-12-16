@@ -46,8 +46,18 @@ def _header(response: HTTPResponse, name: str) -> str | None:
 
 
 def inspect_redirect(source_url: str, status: int, location: str | None) -> list[Finding]:
-    """Inspect a redirect destination without making a request to it."""
-    if status not in {301, 302, 303, 307, 308}:
+    """Inspect HTTP availability or a redirect destination without following it."""
+    source = urlsplit(source_url)
+    is_redirect = status in {301, 302, 303, 307, 308}
+    if not is_redirect:
+        # An HTTP response without a redirect means this endpoint did not force HTTPS.
+        if source.scheme == "http":
+            return [Finding(
+                "http_without_https_redirect", "medium",
+                "HTTP endpoint responded without redirecting to HTTPS",
+                f"HTTP status: {status}; requested scheme: http",
+                "Serve the site over HTTPS and redirect HTTP requests to the HTTPS origin.",
+            )]
         return []
     if not location:
         return [Finding(
@@ -58,7 +68,6 @@ def inspect_redirect(source_url: str, status: int, location: str | None) -> list
 
     # Resolve relative Location values against the original URL, but only report its origin.
     destination = urlsplit(urljoin(source_url, location))
-    source = urlsplit(source_url)
     if destination.scheme not in {"http", "https"} or not destination.hostname:
         return []
     try:

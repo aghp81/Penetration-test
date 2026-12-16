@@ -15,7 +15,7 @@ Checks planned for the first release:
 - Broad CORS exposure, especially wildcard origins combined with credentials.
 - Server and X-Powered-By banners that disclose implementation details.
 - Known PHP branches past their security-support end date, based on the reported X-Powered-By header.
-- Redirect destination origin checks for HTTPS downgrades and unexpected host changes, without following the redirect.
+- Plain HTTP response detection and redirect destination origin checks for HTTPS upgrades/downgrades and unexpected host changes, without following the redirect.
 
 These are configuration indicators, not proof that an application is secure or vulnerable. Findings will include severity, evidence, and a short remediation hint.
 Version lifecycle data is maintained locally from the [official PHP unsupported-branches page](https://www.php.net/eol.php); verify any reported version against the actual server because banners can be stale or spoofed.
