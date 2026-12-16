@@ -82,6 +82,11 @@ def inspect_redirect(source_url: str, status: int, location: str | None) -> list
             "redirect_downgrade", "medium", "HTTPS redirect points to an HTTP destination", evidence,
             "Keep the redirect destination on HTTPS and review the redirect configuration.",
         ))
+    elif source.scheme == "http" and destination.scheme == "https":
+        findings.append(Finding(
+            "redirect_https_upgrade", "info", "HTTP redirect upgrades to HTTPS", evidence,
+            "No action is needed for this redirect; confirm the HTTPS destination is the intended host.",
+        ))
 
     # A different host may be intentional, so surface it for scope and destination review.
     if destination_host != source_host:
